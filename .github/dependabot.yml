@@ -1,0 +1,24 @@
+# Security-focused configuration; version-update PRs disabled.
+# Security updates require the corresponding repository settings to be enabled.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/"
+      - "/client"
+      - "/server"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: "docker"
+    directories:
+      - "/client"
+      - "/server"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
