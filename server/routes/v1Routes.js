@@ -33,7 +33,7 @@ const { config } = require("../config/env");
 
 const router = express.Router();
 const strict = (shape) => z.object(shape).strict();
-const password = z.string().min(12).max(128);
+const password = z.string().min(12).max(128).refine((value) => Buffer.byteLength(value) <= 72, "Password must be at most 72 UTF-8 bytes");
 const limited = (options) =>
   rateLimit({
     standardHeaders: "draft-8",
@@ -53,24 +53,11 @@ const limited = (options) =>
 // Credential endpoints (register/login/...) stay on a tight shared per-IP
 // budget — that is where brute force happens.
 const authLimit = limited({ windowMs: 15 * 60 * 1000, limit: 20 });
-// Token refresh is a routine, background call the client makes on every app
-// mount. It must NOT share the credential budget: per-IP it was exhausted by
-// ordinary multi-user networks (offices behind one NAT) and returned 429s on
-// unrelated pages. Key by the session id carried in the refresh JWT so each
-// user has their own generous budget instead.
+// Refresh cookies are opaque; never trust client-supplied session claims for rate limits.
 const refreshLimit = limited({
   windowMs: 15 * 60 * 1000,
   limit: 60,
-  keyGenerator: (req) => {
-    try {
-      const raw = req.cookies?.[config.refreshCookieName] || "";
-      const payload = JSON.parse(Buffer.from(raw.split(".")[1], "base64").toString("utf8"));
-      if (payload?.sid) return `refresh:${payload.sid}`;
-    } catch {
-      /* unreadable/absent cookie — fall back to IP */
-    }
-    return `refresh-ip:${ipKeyGenerator(req)}`;
-  },
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
 });
 // Invitation links are long random tokens (192-bit) — brute force is not the
 // threat; repeated legitimate opens are. They get their own budget so an
@@ -161,7 +148,8 @@ router.post(
   invites.accept,
 );
 router.post("/invitations/:token/accept-existing", inviteLimit, authenticate, invites.acceptExisting);
-const urlField = z.string().url().max(2048).or(z.literal(""));
+const httpUrl = () => z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value), "Only HTTP(S) URLs are allowed");
+const urlField = httpUrl().or(z.literal(""));
 const userProfileSchema = strict({
   name: z.string().trim().min(2).max(100).optional(),
   phone: z.string().max(30).optional(),
@@ -170,7 +158,7 @@ const userProfileSchema = strict({
   bio: z.string().max(2000).optional(),
   skills: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
   companyName: z.string().max(150).optional(),
-  companyWebsite: z.string().url().max(2048).or(z.literal("")).optional(),
+  companyWebsite: urlField.optional(),
   department: z.string().trim().max(100).optional(),
   hiringSpecializations: z.array(z.string().trim().min(1).max(100)).max(10).optional(),
   socialLinks: strict({
@@ -235,7 +223,7 @@ const orgSchema = strict({
     .optional(),
   industry: z.string().max(100).optional(),
   size: z.enum(["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "unknown"]).optional(),
-  website: z.string().url().max(2048).optional(),
+  website: httpUrl().optional(),
   logo: z.string().max(2048).optional(),
   about: z.string().max(2000).optional(),
   timezone: z.string().max(100).optional(),
@@ -343,14 +331,14 @@ const projectItem = strict({
   title: z.string().trim().min(1).max(150),
   description: z.string().trim().max(2000).optional(),
   technologies: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
-  githubUrl: z.string().url().max(2048).optional(),
-  liveUrl: z.string().url().max(2048).optional(),
+  githubUrl: httpUrl().optional(),
+  liveUrl: httpUrl().optional(),
 });
 const certificationItem = strict({
   name: z.string().trim().min(1).max(200),
   issuer: z.string().trim().max(200).optional(),
   issueDate: z.coerce.date().optional(),
-  certificateUrl: z.string().url().max(2048).optional(),
+  certificateUrl: httpUrl().optional(),
 });
 router.get("/candidates/me/profile", authenticate, candidateOnly, candidate.me);
 router.patch(
@@ -374,10 +362,10 @@ router.patch(
         country: z.string().max(100).optional(),
         languages: z.array(z.string().max(100)).max(20).optional(),
         socialLinks: strict({
-          github: z.string().url().max(2048).optional(),
-          linkedin: z.string().url().max(2048).optional(),
-          portfolio: z.string().url().max(2048).optional(),
-          website: z.string().url().max(2048).optional(),
+          github: httpUrl().optional(),
+          linkedin: httpUrl().optional(),
+          portfolio: httpUrl().optional(),
+          website: httpUrl().optional(),
         }).optional(),
         education: z.array(educationItem).max(30).optional(),
         experience: z.array(experienceItem).max(50).optional(),
@@ -721,7 +709,7 @@ const interviewSchema = strict({
   scheduledEnd: z.coerce.date().nullable().optional(),
   timezone: z.string().max(100).optional(),
   location: z.string().max(500).optional().or(z.literal("")),
-  meetingUrl: z.string().url().max(2048).optional().or(z.literal("")),
+  meetingUrl: httpUrl().optional().or(z.literal("")),
   participants: z.array(z.string().length(24)).max(20).optional(),
 });
 router.get(
@@ -815,7 +803,7 @@ router.post("/notifications/:notificationId/read", authenticate, notifications.r
 router.post("/notifications/:notificationId/unread", authenticate, notifications.markUnread);
 router.post("/notifications/read-all", authenticate, notifications.readAll);
 const aiSchema = strict({
-  input: z.record(z.string(), z.any()),
+  input: z.record(z.string(), z.any()).refine((value) => Buffer.byteLength(JSON.stringify(value)) <= 65536, "AI input is too large"),
   subjectType: z.string().max(100).optional(),
   subjectId: z.string().max(100).optional(),
 });
@@ -897,11 +885,13 @@ router.patch("/placements/:placementId/employment-status", authenticate, placeme
 
 // Subscriptions & Billing
 router.get("/subscriptions/plans", subscription.getPlans);
-router.get("/subscriptions/current", authenticate, subscription.getCurrentSubscription);
-router.post("/subscriptions/checkout", authenticate, subscription.checkout);
-router.post("/subscriptions/verify-payment", authenticate, subscription.verifyPayment);
-router.post("/subscriptions/cancel", authenticate, subscription.cancelSubscription);
-router.get("/subscriptions/invoices", authenticate, subscription.getInvoices);
+const billingContext = require("../middleware/billingContext");
+const billingPlan = z.enum(["candidate_plus", "recruiter_starter", "recruiter_growth", "recruiter_enterprise"]);
+router.get("/subscriptions/current", authenticate, billingContext, subscription.getCurrentSubscription);
+router.post("/subscriptions/checkout", authenticate, billingContext, aiLimit, validate(strict({planTier: billingPlan, billingCycle: z.literal("monthly").optional()})), subscription.checkout);
+router.post("/subscriptions/verify-payment", authenticate, billingContext, aiLimit, validate(strict({planTier: billingPlan, orderId: z.string().regex(/^order_[A-Za-z0-9_]{1,100}$/), paymentId: z.string().regex(/^pay_[A-Za-z0-9_]{1,100}$/), signature: z.string().regex(/^[a-fA-F0-9]{64}$/)})), subscription.verifyPayment);
+router.post("/subscriptions/cancel", authenticate, billingContext, subscription.cancelSubscription);
+router.get("/subscriptions/invoices", authenticate, billingContext, subscription.getInvoices);
 
 router.get("/admin/moderation/companies", authenticate, admin.companyModerationSummary);
 router.get("/admin/moderation/companies/:organizationId/jobs", authenticate, admin.companyJobsList);

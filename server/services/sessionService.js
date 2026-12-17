@@ -8,6 +8,7 @@ const { hashIp, security } = require("./auditService");
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const accessToken = (user, session) =>
   jwt.sign({ role: user.role, sid: String(session._id) }, config.jwtSecret, {
+    algorithm: "HS256",
     subject: String(user._id),
     issuer: "hiresmart-api",
     audience: "hiresmart-web",
@@ -21,7 +22,7 @@ const createSession = async (user, req) => {
     tokenHash: hash(token),
     csrfHash: hash(csrfToken),
     familyId: crypto.randomUUID(),
-    userAgent: req.get("user-agent") || "",
+    userAgent: (req.get("user-agent") || "").slice(0,500),
     ipHash: hashIp(req.ip),
     expiresAt: new Date(Date.now() + config.refreshTokenExpiresDays * 86400000),
   });
@@ -65,23 +66,22 @@ const rotateSession = async (rawToken, req) => {
     throw new AppError("Refresh session is invalid", 401, "SESSION_INVALID");
   const User = require("../models/User");
   const user = await User.findById(session.user);
-  if (!user || !user.isActive)
+  if (!user || !user.isActive || ["suspended", "deleted"].includes(user.accountStatus))
     throw new AppError("Refresh session is invalid", 401, "SESSION_INVALID");
   const next = crypto.randomBytes(48).toString("base64url");
   const nextCsrf = crypto.randomBytes(24).toString("base64url");
-  session.previousTokenHash = session.tokenHash;
-  session.tokenHash = hash(next);
-  session.csrfHash = hash(nextCsrf);
-  session.lastUsedAt = new Date();
-  session.userAgent = req.get("user-agent") || session.userAgent;
-  session.ipHash = hashIp(req.ip);
-  await session.save();
+  const updated = await AuthSession.findOneAndUpdate(
+    { _id: session._id, tokenHash: presentedHash, revokedAt: null, expiresAt: {$gt: new Date()} },
+    { $set: { previousTokenHash: presentedHash, tokenHash: hash(next), csrfHash: hash(nextCsrf), lastUsedAt: new Date(), userAgent: (req.get("user-agent") || session.userAgent).slice(0,500), ipHash: hashIp(req.ip) } },
+    { returnDocument: "after", runValidators: true }
+  );
+  if (!updated) throw new AppError("Refresh session already rotated; retry with current credentials", 401, "SESSION_INVALID");
   return {
-    session,
+    session: updated,
     user,
     refreshToken: next,
     csrfToken: nextCsrf,
-    accessToken: accessToken(user, session),
+    accessToken: accessToken(user, updated),
   };
 };
 const revoke = async (query, reason) =>

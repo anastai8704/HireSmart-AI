@@ -4,6 +4,7 @@ const { ALL_PLANS, CANDIDATE_PLANS, RECRUITER_PLANS } = require("../config/subsc
 const {
   createOrder,
   verifyPaymentSignature,
+  verifyCapturedPayment,
   generateInvoiceNumber,
   generateSimulationSignature,
 } = require("../services/paymentService");
@@ -71,7 +72,7 @@ exports.getCurrentSubscription = asyncHandler(async (req, res) => {
  */
 exports.checkout = asyncHandler(async (req, res) => {
   const { planTier, billingCycle = "monthly" } = req.body;
-  const targetPlan = ALL_PLANS[planTier];
+  const targetPlan = Object.hasOwn(ALL_PLANS, planTier) ? ALL_PLANS[planTier] : null;
   if (!targetPlan) {
     throw new AppError("Invalid subscription plan tier", 400, "INVALID_PLAN");
   }
@@ -84,11 +85,12 @@ exports.checkout = asyncHandler(async (req, res) => {
     throw new AppError("Organization or user context is required for checkout", 400, "BAD_REQUEST");
   }
 
+  if ((isCandidate && req.user.role !== "candidate") || (!isCandidate && req.user.role === "candidate") || targetPlan.priceInr <= 0) throw new AppError("Plan does not match subscriber", 403, "FORBIDDEN");
   const amount = targetPlan.priceInr;
   const order = await createOrder({
     amount,
     currency: "INR",
-    receipt: `order_${subscriberType}_${Date.now()}`,
+    receipt: `hs_${crypto.randomBytes(12).toString("hex")}`,
     notes: {
       planTier,
       subscriberType,
@@ -121,14 +123,10 @@ exports.checkout = asyncHandler(async (req, res) => {
       transaction,
       plan: targetPlan,
       // Provide simulation payload helper if in simulation mode for zero-friction UI testing
-      simulationHelper:
-        order.mode === "simulation"
-          ? {
-              orderId: order.orderId,
-              paymentId: `pay_sim_${crypto.randomBytes(6).toString("hex")}`,
-              signature: generateSimulationSignature(order.orderId, `pay_sim_preview`),
-            }
-          : null,
+      simulationHelper: order.mode === "simulation" ? (() => {
+        const paymentId = `pay_sim_${crypto.randomBytes(12).toString("hex")}`;
+        return { orderId: order.orderId, paymentId, signature: generateSimulationSignature(order.orderId, paymentId) };
+      })() : null,
     },
   });
 });
@@ -136,109 +134,32 @@ exports.checkout = asyncHandler(async (req, res) => {
 /**
  * Verify Payment & Activate Plan
  */
-exports.verifyPayment = asyncHandler(async (req, res) => {
-  const { orderId, paymentId, signature, planTier } = req.body;
-  const targetPlan = ALL_PLANS[planTier];
-  if (!targetPlan) {
-    throw new AppError("Invalid subscription plan tier", 400, "INVALID_PLAN");
+exports.verifyPayment = asyncHandler(async (req,res) => {
+  const {orderId,paymentId,signature,planTier}=req.body;
+  const subscriberType=req.user.role === "candidate" ? "candidate" : "organization";
+  const subscriberId=subscriberType === "candidate" ? req.user._id : req.auth.organizationId;
+  const txn=await PaymentTransaction.findOne({gatewayOrderId:orderId,subscriberType,subscriberId,planTier});
+  if (!txn) throw new AppError("Payment order not found",404,"RESOURCE_NOT_FOUND");
+  const plan=Object.hasOwn(ALL_PLANS,txn.planTier) ? ALL_PLANS[txn.planTier] : null;
+  if (!plan || plan.priceInr<=0 || plan.priceInr!==txn.amount || txn.currency!=="INR" || (subscriberType==="candidate")!==(plan.role==="candidate")) throw new AppError("Payment order is invalid",400,"INVALID_PAYMENT");
+  if (!verifyPaymentSignature({orderId,paymentId,signature,gateway:txn.gateway})) throw new AppError("Payment verification failed",400,"PAYMENT_VERIFICATION_FAILED");
+  if (txn.status==="captured" && txn.gatewayPaymentId===paymentId) {
+    const subscription=await Subscription.findOne({_id:txn.subscription,subscriberType,subscriberId});
+    return res.json({data:{subscription,transaction:txn,plan,message:"Payment already verified"}});
   }
-
-  const isCandidate = targetPlan.role === "candidate";
-  const subscriberType = isCandidate ? "candidate" : "organization";
-  const subscriberId = isCandidate ? req.user._id : req.auth.organizationId;
-
-  if (!subscriberId) {
-    throw new AppError("Subscription subscriber context not found", 400, "BAD_REQUEST");
-  }
-
-  const isValid = verifyPaymentSignature({ orderId, paymentId, signature });
-  if (!isValid) {
-    // Record failed transaction
-    await PaymentTransaction.findOneAndUpdate(
-      { gatewayOrderId: orderId },
-      { status: "failed", gatewayPaymentId: paymentId, gatewaySignature: signature },
-    );
-    throw new AppError("Payment verification failed. Invalid transaction signature.", 400, "PAYMENT_VERIFICATION_FAILED");
-  }
-
-  // Update or create active subscription
-  let sub = await Subscription.findOne({ subscriberType, subscriberId });
-  const periodStart = new Date();
-  const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-  if (!sub) {
-    sub = await Subscription.create({
-      subscriberType,
-      subscriberId,
-      planTier,
-      status: "active",
-      priceInr: targetPlan.priceInr,
-      currentPeriodStart: periodStart,
-      currentPeriodEnd: periodEnd,
-      limits: targetPlan.limits,
-      usage: {
-        activeJobsCount: 0,
-        teamMembersCount: 1,
-        aiAnalysesUsedThisMonth: 0,
-      },
-    });
-  } else {
-    sub.planTier = planTier;
-    sub.status = "active";
-    sub.priceInr = targetPlan.priceInr;
-    sub.currentPeriodStart = periodStart;
-    sub.currentPeriodEnd = periodEnd;
-    sub.limits = targetPlan.limits;
-    sub.cancelAtPeriodEnd = false;
-    await sub.save();
-  }
-
-  const invoiceNumber = generateInvoiceNumber();
-
-  // Update transaction to captured
-  let txn = await PaymentTransaction.findOne({ gatewayOrderId: orderId });
-  if (txn) {
-    txn.status = "captured";
-    txn.gatewayPaymentId = paymentId;
-    txn.gatewaySignature = signature;
-    txn.subscription = sub._id;
-    if (!txn.invoiceNumber) txn.invoiceNumber = invoiceNumber;
-    await txn.save();
-  } else {
-    txn = await PaymentTransaction.create({
-      transactionNumber: `TXN-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
-      subscriberType,
-      subscriberId,
-      subscription: sub._id,
-      planTier,
-      amount: targetPlan.priceInr,
-      currency: "INR",
-      status: "captured",
-      gateway: orderId.startsWith("order_sim_") ? "simulation" : "razorpay",
-      gatewayOrderId: orderId,
-      gatewayPaymentId: paymentId,
-      gatewaySignature: signature,
-      invoiceNumber,
-    });
-  }
-
-  await audit({
-    req,
-    organization: isCandidate ? null : subscriberId,
-    action: "subscription.upgrade",
-    resourceType: "subscription",
-    resourceId: sub._id,
-    metadata: { planTier, amount: targetPlan.priceInr, invoiceNumber },
-  });
-
-  res.json({
-    data: {
-      subscription: sub,
-      transaction: txn,
-      plan: targetPlan,
-      message: `Successfully upgraded to ${targetPlan.name} plan!`,
-    },
-  });
+  if (txn.status!=="initiated") throw new AppError("Payment is already being processed; contact support before paying again",409,"PAYMENT_PENDING");
+  if (!await verifyCapturedPayment(txn,paymentId)) throw new AppError("Captured payment does not match order",400,"PAYMENT_VERIFICATION_FAILED");
+  const claimed=await PaymentTransaction.findOneAndUpdate({_id:txn._id,status:"initiated"},{$set:{status:"processing",gatewayPaymentId:paymentId}},{returnDocument:"after",runValidators:true});
+  if (!claimed) throw new AppError("Payment is already being processed",409,"PAYMENT_PENDING");
+  // A failure after claiming requires reconciliation; never automatically reapply a paid order.
+  const periodStart=new Date();
+  const periodEnd=new Date(periodStart.getTime()+30*86400000);
+  const subscription=await Subscription.findOneAndUpdate({subscriberType,subscriberId},{
+    $set:{planTier:txn.planTier,status:"active",priceInr:txn.amount,billingCycle:"monthly",currentPeriodStart:periodStart,currentPeriodEnd:periodEnd,limits:plan.limits,cancelAtPeriodEnd:false}
+  },{upsert:true,returnDocument:"after",runValidators:true,setDefaultsOnInsert:true});
+  const captured=await PaymentTransaction.findOneAndUpdate({_id:txn._id,status:"processing",gatewayPaymentId:paymentId},{$set:{status:"captured",subscription:subscription._id}},{returnDocument:"after",runValidators:true});
+  await audit({req,organization:subscriberType==="organization"?subscriberId:null,action:"subscription.upgrade",resourceType:"subscription",resourceId:subscription._id,metadata:{planTier:txn.planTier,amount:txn.amount,invoiceNumber:txn.invoiceNumber}});
+  res.json({data:{subscription,transaction:captured,plan,message:"Successfully upgraded to "+plan.name+" plan!"}});
 });
 
 /**

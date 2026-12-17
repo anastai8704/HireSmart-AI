@@ -1,3 +1,4 @@
+import { openRazorpayCheckout } from "../../lib/paymentCheckout";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -94,12 +95,7 @@ export const CandidateBilling = () => {
         planTier: selectedPlan.tier,
       });
     } else {
-      verifyMutation.mutate({
-        orderId: checkoutData.order.orderId,
-        paymentId: `pay_live_${Date.now()}`,
-        signature: `sim_sig_${checkoutData.order.orderId}`,
-        planTier: selectedPlan.tier,
-      });
+      openRazorpayCheckout(checkoutData.order, selectedPlan.tier, verifyMutation.mutate, () => setProcessing(false)).catch((err) => { toast.error(err.message); setProcessing(false); });
     }
   };
 
