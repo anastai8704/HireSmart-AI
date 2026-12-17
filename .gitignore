@@ -10,3 +10,16 @@ server/uploads/**
 
 # local email template previews (generated)
 email-previews/
+
+# Local secrets and environment overrides
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.DS_Store
+Thumbs.db
