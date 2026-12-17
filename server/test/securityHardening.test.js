@@ -9,6 +9,7 @@ const {PaymentTransaction}=require("../models/PaymentTransaction");
 const {Subscription}=require("../models/Subscription");
 const Job=require("../models/Job");
 const Organization=require("../models/Organization");
+const User=require("../models/User");
 const {verifyContent}=require("../services/resumeProcessingService");
 const {verifyPaymentSignature}=require("../services/paymentService");
 const {OpenAICompatibleProvider}=require("../services/ai/provider");
@@ -47,11 +48,12 @@ test("Revoked access token is rejected; candidate and organization billing is is
   assert.equal((await request(app).get(path+"/current").set(bearer(other.token)).set("X-Organization-Id",org.orgId)).status,404);
   assert.equal((await request(app).get(path+"/current").set(bearer(org.token)).set("X-Organization-Id",org.orgId)).status,200);
   assert.equal((await request(app).post("/api/v1/ai/candidate_summary").set(bearer(org.token)).send({input:{}})).status,403);
-  const draft=await Job.create({organization:org.orgId,title:"Private vacancy",company:"Private",location:"Pune",experience:"1 year",description:"Private unpublished vacancy details",requiredSkills:["Node.js"],status:"draft"});
+  const recruiter=await User.findOne({email:"security-org@example.invalid"});
+  const draft=await Job.create({recruiter:recruiter._id,salary:500000,skills:["Node.js"],organization:org.orgId,title:"Private vacancy",company:"Private",location:"Pune",experience:"1 year",description:"Private unpublished vacancy details",requiredSkills:["Node.js"],status:"draft"});
   assert.equal((await request(app).post("/api/v1/ai/job_explanation").set(bearer(a.token)).send({input:{jobId:String(draft._id)}})).status,404);
   await Organization.updateOne({_id:org.orgId},{$set:{status:"suspended"}});
   assert.equal((await request(app).get(path+"/current").set(bearer(org.token)).set("X-Organization-Id",org.orgId)).status,404);
-  assert.equal((await request(app).post("/api/v1/auth/logout").set(bearer(a.token))).status,200);
+  assert.equal((await request(app).post("/api/v1/auth/logout").set(bearer(a.token))).status,204);
   assert.equal((await request(app).get(path+"/current").set(bearer(a.token))).status,401);
 });
 test("Simulation credentials never verify a live order, malformed DOCX is rejected",()=>{

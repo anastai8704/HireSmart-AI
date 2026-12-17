@@ -10,7 +10,7 @@ const AppError = require("../utils/AppError");
 
 // Inspect ZIP central-directory metadata before handing the archive to the parser.
 const validateDocxArchive = (buffer) => {
-  const bad = () => { throw new AppError("Invalid or oversized DOCX archive",415,"FILE_CONTENT_MISMATCH"); };
+  const bad = () => { throw new AppError("The uploaded archive is not a valid DOCX document or exceeds archive limits",415,"FILE_CONTENT_MISMATCH"); };
   let end=-1;
   for(let i=buffer.length-22;i>=Math.max(0,buffer.length-65557);i--){
     if(buffer.readUInt32LE(i)===0x06054b50 && i+22+buffer.readUInt16LE(i+20)===buffer.length){end=i;break;}
