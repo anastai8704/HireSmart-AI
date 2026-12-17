@@ -4,14 +4,16 @@
 
 > **Academic Project**: Developed and presented as an academic project for **Master of Computer Applications (MCA) — Semester 3**.
 
+**Portfolio highlight:** Full-stack recruitment platform with explainable matching, versioned resume processing, organization-scoped workspaces and automated CI. Academic team project; no live deployment is linked.
+
 ### Project Team
 
-| Team Member | Role | Enrollment Number |
-| :--- | :--- | :--- |
-| **Anas Tai** | Project Lead | 202504104610150 |
-| **Palak Mehta** | Developer | 202504104610145 |
-| **Zaid Malek** | Developer | 202504104610135 |
-| **Suraj Pandey** | Developer | 202504104610094 |
+| Team Member | Role |
+| :--- | :--- |
+| **Anas Tai** | Project Lead |
+| **Palak Mehta** | Developer |
+| **Zaid Malek** | Developer |
+| **Suraj Pandey** | Developer |
 
 ---
 
@@ -28,7 +30,7 @@ Automated test suite   ·   Stack: React 19 · Node.js · Express · MongoDB · 
 
 ## The problem
 
-Over 90% of large employers filter resumes through software before a human reads them.
+Recruitment platforms help employers organize applications and review candidate qualifications.
 
 - **Candidates** apply to a hundred jobs, hear nothing back, and never learn *why*.
 - **Recruiters** receive 300 resumes for one role and read them in arrival order, so
@@ -152,7 +154,7 @@ npm run dev                   # → http://localhost:5173
 
 ### Demo accounts
 
-Created by `npm run demo` (idempotent — re-running it never deletes your data):
+For isolated local development only. Never seed these known demo credentials into a publicly accessible or production environment. Created by `npm run demo` (idempotent — re-running it never deletes your data):
 
 | Role | Email | Password |
 |---|---|---|
@@ -279,9 +281,7 @@ Unit tests cover the AI engine as pure functions. Integration tests run real HTT
 requests through Express against an in-memory MongoDB, with a safety guard that
 refuses to run if the connection string ever points at production.
 
-A GitHub Actions pipeline is included in [`docs/ci/`](docs/ci/) (one manual copy step to
-activate — see that folder). It runs backend tests against a
-real MongoDB service container, plus frontend lint and a production build.
+The active [GitHub Actions CI workflow](.github/workflows/ci.yml) runs backend tests against an isolated MongoDB service, frontend lint/tests/build and dependency audits. [View CI history](https://github.com/anastai8704/HireSmart-AI/actions/workflows/ci.yml).
 
 ---
 
