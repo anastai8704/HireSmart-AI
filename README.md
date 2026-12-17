@@ -1,5 +1,7 @@
 # HireSmart AI
 
+[Architecture](docs/ARCHITECTURE.md) · [Security policy](SECURITY.md) · [Security operations](docs/SECURITY-OPERATIONS.md)
+
 [![CI](https://github.com/anastai8704/HireSmart-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/anastai8704/HireSmart-AI/actions/workflows/ci.yml)
 
 > **Academic Project**: Developed and presented as an academic project for **Master of Computer Applications (MCA) — Semester 3**.
