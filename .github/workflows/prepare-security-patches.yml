@@ -1,0 +1,61 @@
+name: Prepare compatible security patches
+
+on:
+  push:
+    branches: ['security/compatible-dependency-remediation']
+    paths: ['.github/workflows/prepare-security-patches.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Resolve compatible lockfile security updates without lifecycle scripts
+        shell: bash
+        run: |
+          for dir in server client; do
+            (cd "$dir" && npm audit fix --package-lock-only --ignore-scripts) || echo "Review remaining advisories in $dir"
+          done
+          git diff --exit-code -- server/package.json client/package.json package.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          for (const dir of ['server','client']) {
+            const file = dir + '/package-lock.json';
+            const old = JSON.parse(cp.execFileSync('git',['show','HEAD:'+file],{encoding:'utf8'}));
+            const next = JSON.parse(fs.readFileSync(file,'utf8'));
+            const root = old.packages[''];
+            for (const name of Object.keys({...root.dependencies,...root.devDependencies})) {
+              const p = 'node_modules/'+name;
+              const a = old.packages[p]?.version, b = next.packages[p]?.version;
+              if (!a || !b || a.split('.')[0] !== b.split('.')[0]) {
+                throw new Error('Unexpected direct dependency major change: '+name+' '+a+' -> '+b);
+              }
+              if (a !== b) console.log(dir+' '+name+': '+a+' -> '+b);
+            }
+          }
+          NODE
+          git diff --stat
+      - name: Commit only the resolved lockfiles to the isolated review branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          git add server/package-lock.json client/package-lock.json
+          if git diff --cached --quiet; then
+            echo "No compatible lockfile updates were resolved."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Resolve compatible dependency security patches without forced upgrades"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin HEAD:refs/heads/security/compatible-dependency-remediation
