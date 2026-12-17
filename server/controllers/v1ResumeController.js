@@ -81,7 +81,7 @@ exports.get = asyncHandler(async (req, res) => {
     _id: req.params.versionId,
     candidate: req.user._id,
   });
-  if (!version) throw new AppError("Resume version not found", 404, "RESOURCE_NOT_FOUND");
+  if (!version || version.processingStatus === "deleted") throw new AppError("Resume version not found", 404, "RESOURCE_NOT_FOUND");
   const parsed = await ParsedResume.findOne({ resumeVersion: version._id });
   res.json({ data: { resumeVersion: versionDto(version), parsedResume: parsed } });
 });
@@ -203,7 +203,7 @@ exports.tailor = asyncHandler(async (req, res) => {
       candidate: req.user._id,
       processingStatus: "ready",
     }).select("+text"),
-    Job.findOne({ _id: req.body.jobId, status: "published" }),
+    require("../utils/jobFilters").buildPublicJobFilter().then(({filter}) => Job.findOne({_id:req.body.jobId,...filter})),
   ]);
   if (!version || !job)
     throw new AppError("Ready resume version or job not found", 404, "RESOURCE_NOT_FOUND");

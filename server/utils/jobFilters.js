@@ -30,7 +30,7 @@ const buildPublicJobFilter = async (query = {}) => {
   const and = [moderationGate()];
 
   // Only show jobs from verified companies on public candidate surfaces
-  const verifiedOrgs = await Organization.find({ verificationStatus: "verified" }).distinct("_id");
+  const verifiedOrgs = await Organization.find({ verificationStatus: "verified", status: "active" }).distinct("_id");
   and.push({ organization: { $in: verifiedOrgs } });
 
   if (query.location) filter.location = new RegExp(escapeRegex(query.location), "i");

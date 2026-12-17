@@ -9,6 +9,21 @@ class AIProviderError extends Error {
   }
 }
 
+const readBounded = async (response, limit) => {
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const {done,value}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>limit){await reader.cancel();throw new AIProviderError("AI provider response exceeded the size limit");}
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {reader.releaseLock();}
+};
 class OpenAICompatibleProvider {
   constructor({
     name = "openai-compatible",
@@ -29,6 +44,7 @@ class OpenAICompatibleProvider {
     try {
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
+        redirect: "error",
         headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
@@ -50,9 +66,7 @@ class OpenAICompatibleProvider {
           response.status === 429 || response.status >= 500,
           response.status,
         );
-      const rawBody = await response.text();
-      if (rawBody.length > 2_000_000)
-        throw new AIProviderError("AI provider response exceeded the size limit");
+      const rawBody = await readBounded(response, 2_000_000);
       let body;
       try {
         body = JSON.parse(rawBody);
@@ -95,6 +109,7 @@ class OpenAICompatibleProvider {
     try {
       const response = await fetch(`${this.baseUrl}/embeddings`, {
         method: "POST",
+        redirect: "error",
         headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({ model: this.model, input: String(text).slice(0, 30000) }),
@@ -105,9 +120,7 @@ class OpenAICompatibleProvider {
           response.status === 429 || response.status >= 500,
           response.status,
         );
-      const rawBody = await response.text();
-      if (rawBody.length > 10_000_000)
-        throw new AIProviderError("Embedding response exceeded the size limit");
+      const rawBody = await readBounded(response, 10_000_000);
       let body;
       try {
         body = JSON.parse(rawBody);
@@ -117,7 +130,7 @@ class OpenAICompatibleProvider {
       const vector = body.data?.[0]?.embedding || [];
       if (
         !Array.isArray(vector) ||
-        vector.length > 10000 ||
+        vector.length === 0 || vector.length > 10000 ||
         vector.some((value) => !Number.isFinite(value))
       )
         throw new AIProviderError("Embedding provider returned an invalid vector");

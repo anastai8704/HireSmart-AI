@@ -106,7 +106,7 @@ const validateEnvironment = () => {
 
   if (config.isProduction) {
     required.push("CORS_ORIGIN");
-    if (config.jwtSecret && config.jwtSecret.length < 32) {
+    if (config.jwtSecret && (Buffer.byteLength(config.jwtSecret) < 32 || /^(test.only|change|replace|your|example|placeholder)/i.test(config.jwtSecret))) {
       throw new Error("JWT_SECRET must be at least 32 characters in production");
     }
     if (!config.requireEmailVerification) {

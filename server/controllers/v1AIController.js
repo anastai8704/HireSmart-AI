@@ -4,6 +4,9 @@ const { run } = require("../services/ai/orchestrator");
 const Consent = require("../models/Consent");
 const User = require("../models/User");
 const Job = require("../models/Job");
+const Organization = require("../models/Organization");
+const mongoose = require("mongoose");
+const { buildPublicJobFilter } = require("../utils/jobFilters");
 const { Application } = require("../models/Application");
 const { CandidateMatch } = require("../models/Recruitment");
 const { ParsedResume, ResumeVersion } = require("../models/Resume");
@@ -103,13 +106,39 @@ exports.execute = asyncHandler(async (req, res) => {
     throw new AppError("This AI feature requires recruiter access", 403, "FORBIDDEN");
   }
 
-  const allowExternal =
+  if (recruiterOnly.has(feature) && !req.auth?.organizationId) throw new AppError("Organization context required", 403, "FORBIDDEN");
+  const sensitiveFeatures = new Set(["candidate_summary", "candidate_match_explanation", "candidate_comparison"]);
+  if (sensitiveFeatures.has(feature) && req.membership && !req.membership.hasPermission("application.review")) throw new AppError("Resource not found", 404, "RESOURCE_NOT_FOUND");
+  let allowExternal =
     req.user.role !== "candidate" ||
     Boolean(
       await Consent.exists({ user: req.user._id, purpose: "ai_processing", revokedAt: null }),
     );
 
   let input = { ...(req.body.input || {}) };
+  delete input.authorizedContext; // server-owned context, never accept a client substitute
+  const notFound = () => new AppError("Resource not found", 404, "RESOURCE_NOT_FOUND");
+  const orgId = req.auth?.organizationId;
+  const restricted = req.membership && ["hiring_manager","interviewer","viewer"].includes(req.membership.role);
+  if (orgId && !await Organization.exists({_id:orgId,status:"active","settings.aiEnabled":{$ne:false}})) throw notFound();
+  const publicJob = async (id) => {
+    if (!mongoose.isObjectIdOrHexString(id)) throw notFound();
+    const {filter}=await buildPublicJobFilter();
+    const job=await Job.findOne({_id:id,...filter}).select("title description requiredSkills preferredSkills skills company location").lean();
+    if(!job) throw notFound();
+    return job;
+  };
+  if (sensitiveFeatures.has(feature)) {
+    const ids=feature==="candidate_comparison"?input.applicationIds:[input.applicationId];
+    if(!Array.isArray(ids)||!ids.length||ids.length>10||ids.some(id=>!mongoose.isObjectIdOrHexString(id))) throw notFound();
+    const apps=await Application.find({_id:{$in:ids},organization:orgId}).select("candidate job").lean();
+    if(apps.length!==new Set(ids.map(String)).size) throw notFound();
+    if(restricted){const count=await Job.countDocuments({_id:{$in:apps.map(a=>a.job)},organization:orgId,hiringTeam:req.membership._id});if(count!==new Set(apps.map(a=>String(a.job))).size)throw notFound();}
+    const consentCount=await Consent.distinct("user",{user:{$in:apps.map(a=>a.candidate)},purpose:"ai_processing",revokedAt:null});
+    allowExternal=allowExternal && consentCount.length===new Set(apps.map(a=>String(a.candidate))).size;
+    // Do not let caller-provided evidence replace authorized candidate records.
+    input=feature==="candidate_comparison"?{applicationIds:ids}:{applicationId:ids[0]};
+  }
 
   // Context Enrichment based on Feature
   if (feature === "career_copilot" && !input.authorizedContext) {
@@ -121,7 +150,7 @@ exports.execute = asyncHandler(async (req, res) => {
   }
 
   if (feature === "job_explanation" && input.jobId) {
-    const job = await Job.findById(input.jobId).select("title description requiredSkills preferredSkills skills company location").lean();
+    const job = await publicJob(input.jobId);
     if (job) {
       input.title = input.title || job.title;
       input.description = input.description || job.description;
@@ -134,7 +163,7 @@ exports.execute = asyncHandler(async (req, res) => {
 
   if (feature === "skill_gap_analysis") {
     if (input.jobId && (!input.requiredSkills || !input.candidateSkills)) {
-      const job = await Job.findById(input.jobId).select("title requiredSkills preferredSkills skills").lean();
+      const job = await publicJob(input.jobId);
       if (job) {
         input.jobTitle = input.jobTitle || job.title;
         input.requiredSkills = input.requiredSkills || (job.requiredSkills?.length ? job.requiredSkills : job.skills);
@@ -148,7 +177,7 @@ exports.execute = asyncHandler(async (req, res) => {
   }
 
   if (feature === "recommendation_explanation" && input.jobId && !input.jobTitle) {
-    const job = await Job.findById(input.jobId).select("title company requiredSkills skills").lean();
+    const job = await publicJob(input.jobId);
     if (job) {
       input.jobTitle = job.title;
       input.company = job.company;
@@ -192,7 +221,7 @@ exports.execute = asyncHandler(async (req, res) => {
         .populate("candidate", "name")
         .populate("job", "title")
         .lean(),
-      CandidateMatch.findOne({ application: input.applicationId, status: "completed" }).lean(),
+      CandidateMatch.findOne({ application: input.applicationId, organization: req.auth.organizationId, status: "completed" }).lean(),
     ]);
     if (app) {
       input.candidateName = input.candidateName || app.candidate?.name;
