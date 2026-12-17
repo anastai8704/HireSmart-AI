@@ -82,8 +82,8 @@ const paymentTransactionSchema = new mongoose.Schema(
 );
 
 paymentTransactionSchema.index({ createdAt: -1 });
-paymentTransactionSchema.index({gatewayOrderId:1},{unique:true,partialFilterExpression:{gatewayOrderId:{$gt:""}}});
-paymentTransactionSchema.index({gatewayPaymentId:1},{unique:true,partialFilterExpression:{gatewayPaymentId:{$gt:""}}});
+paymentTransactionSchema.index({gatewayOrderId:1},{name:"gateway_order_unique_nonempty",unique:true,partialFilterExpression:{gatewayOrderId:{$gt:""}}});
+paymentTransactionSchema.index({gatewayPaymentId:1},{name:"gateway_payment_unique_nonempty",unique:true,partialFilterExpression:{gatewayPaymentId:{$gt:""}}});
 paymentTransactionSchema.index({ subscriberType: 1, subscriberId: 1, createdAt: -1 });
 
 module.exports = {
