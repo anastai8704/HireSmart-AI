@@ -295,3 +295,11 @@ This project was developed and submitted for **Master of Computer Applications (
 | **Palak Mehta** | Developer | 202504104610145 |
 | **Zaid Malek** | Developer | 202504104610135 |
 | **Suraj Pandey** | Developer | 202504104610094 |
+
+### Application security operating notes
+
+- Access tokens require a current, unrevoked server-side session. Refresh rotation uses an atomic update. Production requires a strong random JWT secret.
+- Organization billing requires an active owner/admin membership and selected organization. Live checkout uses Razorpay's signed response and a captured payment matching the stored order, currency and amount. Simulation is non-production only; pending simulation orders may need recreating after process restarts. Monthly paid plans only; no automatic gateway fallback.
+- Before deploying to an existing database, reconcile duplicate gateway order/payment identifiers and build the new unique indexes. Transactions left in processing after interruption require operator reconciliation; webhook-based reconciliation, refunds and recurring billing still require implementation. Do not treat simulated invoices as real revenue.
+- AI candidate evidence is scoped to the authorized organization and external processing requires relevant consent on the reviewed candidate analysis endpoints. AI output is advisory, not a hiring decision. Resume archive metadata and storage read limits reduce parsing risk, but do not replace sandboxed parsing or external malware scanning.
+- Run tests only with isolated local MongoDB. Rotate any historically exposed credentials before production use. Live services and end-to-end checkout require separate validation.

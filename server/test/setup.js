@@ -5,6 +5,7 @@ const dotenv = require("dotenv");
 const { useLocalMongodIfAvailable } = require("./mongo-binary");
 
 let mongoServer;
+const localUri = (uri) => /^mongodb:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//.test(uri || "");
 
 // Sensible defaults so the test-suite runs on a fresh clone with no .env file.
 // Real values (if a .env exists) still win, because dotenv never overwrites
@@ -54,7 +55,7 @@ const startDatabase = async () => {
 
   // CI supplies an isolated local Mongo service. Prefer it directly instead
   // of downloading a second mongod binary at test runtime.
-  if (process.env.MONGO_URI && !process.env.MONGO_URI.includes("mongodb.net")) {
+  if (localUri(process.env.MONGO_URI)) {
     testUri = replaceDatabaseName(process.env.MONGO_URI, "hiresmart_test");
     process.env.MONGO_URI = testUri;
     const { connectDB } = require("../config/db");
@@ -76,7 +77,7 @@ const startDatabase = async () => {
     }
 
     // If in-memory Mongo fails, NEVER wipe Atlas cloud cluster! Use local test DB
-    if (process.env.MONGO_URI.includes("mongodb.net")) {
+    if (!localUri(process.env.MONGO_URI)) {
       console.warn(
         "[TEST WARNING] MongoDB Memory Server failed. Refusing to run tests against MongoDB Atlas cluster to prevent data loss.",
       );
@@ -108,11 +109,7 @@ const clearDatabase = async () => {
 
   // STRICT SAFETY GUARD: Never allow deleting collections from cloud Atlas or production database!
   if (
-    currentHost.includes("mongodb.net") ||
-    currentDb === "hiresmart" ||
-    (currentDb !== "hiresmart_test" &&
-      !currentHost.includes("127.0.0.1") &&
-      !currentHost.includes("localhost"))
+    !["127.0.0.1","localhost"].includes(currentHost) || currentDb !== "hiresmart_test"
   ) {
     throw new Error(
       `[SAFETY GUARD] Attempted to clear database "${currentDb}" on host "${currentHost}". Tests are only allowed to clear "hiresmart_test" on local or in-memory server!`,

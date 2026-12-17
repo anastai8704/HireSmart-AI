@@ -8,7 +8,36 @@ const { analyzeResume, extractContactInfo, extractSkills } = require("./resumeAn
 const { extractYearsOfExperience, normalizeSkill } = require("./textAnalysis");
 const AppError = require("../utils/AppError");
 
+// Inspect ZIP central-directory metadata before handing the archive to the parser.
+const validateDocxArchive = (buffer) => {
+  const bad = () => { throw new AppError("The uploaded archive is not a valid DOCX document or exceeds archive limits",415,"FILE_CONTENT_MISMATCH"); };
+  let end=-1;
+  for(let i=buffer.length-22;i>=Math.max(0,buffer.length-65557);i--){
+    if(buffer.readUInt32LE(i)===0x06054b50 && i+22+buffer.readUInt16LE(i+20)===buffer.length){end=i;break;}
+  }
+  if(end<0)bad();
+  const count=buffer.readUInt16LE(end+10), length=buffer.readUInt32LE(end+12), start=buffer.readUInt32LE(end+16);
+  if(!count||count>1000||buffer.readUInt16LE(end+4)||buffer.readUInt16LE(end+6)||buffer.readUInt16LE(end+8)!==count||start+length!==end)bad();
+  let p=start,total=0,document=false,types=false;
+  const seen=new Set();
+  for(let n=0;n<count;n++){
+    if(p+46>end||buffer.readUInt32LE(p)!==0x02014b50)bad();
+    const flags=buffer.readUInt16LE(p+8), compressed=buffer.readUInt32LE(p+20), size=buffer.readUInt32LE(p+24), nameLen=buffer.readUInt16LE(p+28), extra=buffer.readUInt16LE(p+30), comment=buffer.readUInt16LE(p+32), offset=buffer.readUInt32LE(p+42);
+    const next=p+46+nameLen+extra+comment;
+    if(!nameLen||next>end||flags&1||size>16*1024*1024||offset+30>start||buffer.readUInt32LE(offset)!==0x04034b50)bad();
+    const name=buffer.toString("utf8",p+46,p+46+nameLen);
+    if(seen.has(name)||name.includes("\\")||name.startsWith("/")||name.split("/").includes("..")||name.includes("\0")||/vbaProject\.bin$/i.test(name))bad();
+    const localNameLen=buffer.readUInt16LE(offset+26),localExtra=buffer.readUInt16LE(offset+28);
+    if(offset+30+localNameLen+localExtra+compressed>start||buffer.toString("utf8",offset+30,offset+30+localNameLen)!==name)bad();
+    seen.add(name);total+=size;if(total>32*1024*1024)bad();
+    if(name==="word/document.xml")document=true;
+    if(name==="[Content_Types].xml")types=true;
+    p=next;
+  }
+  if(p!==end||!document||!types)bad();
+};
 const verifyContent = (buffer, filename, declaredMime) => {
+  if(!Buffer.isBuffer(buffer)||buffer.length>10*1024*1024||typeof filename!=="string"||filename.length>255)throw new AppError("Invalid resume file",415,"FILE_CONTENT_MISMATCH");
   const ext = path.extname(filename).toLowerCase();
   const pdf = buffer.length >= 5 && buffer.subarray(0, 5).toString() === "%PDF-";
   const zip =
@@ -23,13 +52,7 @@ const verifyContent = (buffer, filename, declaredMime) => {
     ext === ".docx" &&
     declaredMime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ) {
-    const marker = buffer.toString("latin1");
-    if (!marker.includes("word/"))
-      throw new AppError(
-        "The uploaded archive is not a valid DOCX document",
-        415,
-        "FILE_CONTENT_MISMATCH",
-      );
+    validateDocxArchive(buffer);
     return declaredMime;
   }
   throw new AppError(
@@ -92,9 +115,12 @@ const processVersion = async (versionId) => {
   try {
     const stream = await storageService.getFileStream(version.storageKey, version.storageProvider);
     const chunks = [];
-    for await (const chunk of stream) chunks.push(chunk);
+    let bytes = 0;
+    for await (const chunk of stream) { bytes += chunk.length; if(bytes > 10*1024*1024) throw new AppError("Resume exceeds size limit",413,"FILE_TOO_LARGE"); chunks.push(chunk); }
     const buffer = Buffer.concat(chunks);
+    verifyContent(buffer, version.originalName, version.mimeType);
     const parsed = await resumeService.parseResumeContent(buffer, version.originalName);
+    if(parsed.text.length>250000)throw new AppError("Resume extracted text exceeds processing limit",422,"RESUME_TEXT_TOO_LARGE");
     if (!parsed.text || parsed.text.length < 20)
       throw new AppError(
         "No readable text was found. The document may be scanned, corrupt, or password protected.",

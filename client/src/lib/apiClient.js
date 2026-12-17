@@ -35,6 +35,10 @@ const apiClient = axios.create({
 
 apiClient.interceptors.request.use((request) => {
   if (accessToken) request.headers.Authorization = `Bearer ${accessToken}`;
+  if (request.url?.startsWith("/subscriptions/")) {
+    const orgId = localStorage.getItem("hiresmart.organization");
+    if (orgId) request.headers["X-Organization-Id"] = orgId;
+  }
   return request;
 });
 
