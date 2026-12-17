@@ -31,9 +31,11 @@ jobs:
       PROCESS_JOBS_INLINE: "true"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -54,16 +56,20 @@ jobs:
       - run: npm test
         working-directory: server
 
-      - run: npm audit --omit=dev --audit-level=high
+      - name: Audit production dependencies even if tests fail
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
         working-directory: server
 
   frontend-contract:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -80,3 +86,18 @@ jobs:
 
       - run: npm run build
         working-directory: client
+
+  frontend-dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Audit frontend lockfile (report only)
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=high
+        working-directory: client
+        continue-on-error: true
