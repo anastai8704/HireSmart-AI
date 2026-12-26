@@ -1,18 +1,18 @@
 # HireSmart AI
 
 [![CI](https://github.com/anastai8704/HireSmart-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/anastai8704/HireSmart-AI/actions/workflows/ci.yml)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-22.x-brightgreen.svg)](https://nodejs.org/)
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](LICENSE)
 
-**HireSmart AI** is an enterprise-grade, AI-powered Applicant Tracking System (ATS) and recruitment management platform. It streamlines the end-to-end hiring lifecycle across three dedicated role-based workspaces: **Candidates**, **Recruiters & Hiring Teams**, and **Platform Administrators**.
+HireSmart AI is a MERN recruitment platform. Candidates can compare a resume with a job description and track applications. Recruiters can review applicants, schedule interviews and manage offers. Administrators can verify companies and review platform activity.
 
-The platform bridges the communication and efficiency gap in modern hiring: candidates receive explainable ATS scoring and intelligent career guidance, recruiters automate candidate evaluation and pipeline operations with deep insights, and platform administrators oversee compliance, security, moderation, and billing.
+[Local setup](#6-installation--local-setup) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Documentation](#12-documentation-index)
 
 ---
 
 ## 1. Academic Project Information
 
-HireSmart AI was developed as an **MCA Semester 3** academic project, demonstrating production-grade software engineering, secure multi-tenant architecture, explainable AI pipelines, and resilient distributed design.
+Our team built HireSmart AI for **MCA Semester 3**. The local setup uses MongoDB, deterministic matching and simulated payments so you can try the core workflows without paid API keys.
 
 ### Project Team
 
@@ -46,8 +46,8 @@ HireSmart AI was developed as an **MCA Semester 3** academic project, demonstrat
 - **Requisitions & Job Management:** Create, edit, and publish job requisitions with compensation ranges, AI-assisted JD generation, and required skill tags.
 - **Applications Pipeline:** Interactive candidate stage progression with drag-and-drop or batch status updates, private notes, and rating scorecards.
 - **Candidate 360 Profile:** Complete candidate journey view including extracted resume details, portfolio links, and match scores.
-- **Candidate Comparison:** Multi-applicant comparison matrix highlighting matched vs. missing requirements side-by-side without automated bias.
-- **Interview Scheduling:** Job-bound scheduling with timezone awareness, evaluator scorecards, and optional Google Calendar integration.
+- **Candidate Comparison:** Multi-applicant comparison matrix highlighting matched and missing requirements side by side.
+- **Interview Scheduling:** Schedule interviews for an application and share a meeting link.
 - **Offers & Hiring Management:** Draft, issue, and manage pre-hire offers with CTC, base salary, bonus, and joining dates.
 - **Recruitment AI Copilot:** AI assistant providing customized interview question generation, JD optimization, and candidate summary synthesis.
 - **Billing & Subscriptions:** Tiered plans (`Enterprise`, `Growth`, `Starter`, `Free`) with team seat and job quota tracking.
@@ -60,7 +60,7 @@ HireSmart AI was developed as an **MCA Semester 3** academic project, demonstrat
 - **Candidate 360 Oversight:** Full audit inspection of candidate activities, applications, and security events across all tenants.
 - **Placements & Employment Overview:** Track placements across companies, canonical employment statuses, and verify proof of joining.
 - **Security & Fraud Detection:** Audit trails, failed authentication tracking, session revocation, and security event investigations.
-- **Revenue & Transactions:** Financial transaction tracking, plan subscription ledger, and Razorpay Test Mode reconciliation.
+- **Revenue & Transactions:** Review transactions and subscription records.
 - **Subscriptions & Quota Oversight:** Manage tenant limits, upgrade overrides, and usage quota enforcement.
 - **Reports & Data Exports:** Authorised CSV export engine with automated spreadsheet formula-injection sanitization.
 - **Platform Settings & Configuration:** Dynamic platform setting management, feature flags, and maintenance controls.
@@ -85,7 +85,6 @@ flowchart TD
         TenantGuard["Organization Isolation Guard"]
         Controllers["Area Controllers (Admin, Recruiter, Candidate)"]
         Services["Domain Services (Matching, Payments, AI, Verification)"]
-        StateMachines["Domain State Machines (stateMachines.js)"]
     end
 
     subgraph Data["Data & Storage Layer"]
@@ -96,8 +95,7 @@ flowchart TD
 
     subgraph External["External Integrations"]
         AIProvider["AI Providers (Gemini / OpenAI / Groq)"]
-        RazorpayGateway["Razorpay Gateway (Test Mode / Simulation)"]
-        GoogleMeet["Google Calendar & Meet API"]
+        RazorpayGateway["Razorpay API or local simulation"]
         SMTP["SMTP Mail Delivery (Nodemailer / Mailpit)"]
     end
 
@@ -106,13 +104,11 @@ flowchart TD
     AuthMiddleware --> TenantGuard
     TenantGuard --> Controllers
     Controllers --> Services
-    Services --> StateMachines
     Services --> MongoDB
     Services --> LocalS3
     Services --> Worker
     Services --> AIProvider
     Services --> RazorpayGateway
-    Services --> GoogleMeet
     Worker --> SMTP
 ```
 
@@ -123,7 +119,7 @@ flowchart TD
 HireSmart AI implements an explainable, resilient AI pipeline designed to assist humans rather than make autonomous hiring decisions:
 
 - **Primary & Fallback Providers:** Built on an OpenAI-compatible adapter supporting Google Gemini, Groq, OpenAI, or local endpoints with automated fallback handling.
-- **Structured Outputs via Zod:** AI outputs are strictly constrained to typed JSON schemas, guaranteeing schema stability and predictable UI rendering.
+- **Structured Outputs via Zod:** Zod schemas validate structured responses before the client displays them.
 - **ATS Resume Analyzer:** Deterministic hybrid scoring combining:
   - Required skills match (weighted)
   - Preferred skills match
@@ -141,124 +137,101 @@ HireSmart AI implements an explainable, resilient AI pipeline designed to assist
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React 19, Vite 8, React Router 7, Tailwind CSS 4, TanStack Query v5, React Hook Form, Zod, Recharts, Lucide Icons |
-| **Backend** | Node.js (20 LTS / 22), Express 5, Mongoose 9, Multer, Helmet, CORS, Compression, HPP, express-mongo-sanitize |
-| **Database** | MongoDB (v7 / v8) with replica set support and 33 interconnected domain collections |
+| **Backend** | Node.js 22, Express 5, Mongoose 9, Multer, Helmet, CORS, Compression, HPP, express-mongo-sanitize |
+| **Database** | MongoDB 7 in CI, Mongoose models in [server/models](server/models/) |
 | **Authentication** | JWT access tokens (in-memory), rotating HTTP-only refresh cookies, double-submit CSRF tokens, bcryptjs (cost 12) |
 | **AI Integration** | Modular provider orchestrator (Google Gemini, Groq, OpenAI), Zod schema validation, TF-IDF / vector embeddings |
-| **Payments** | Razorpay SDK (Test Mode only) and sandboxed simulation transactions |
+| **Payments** | Razorpay API and local payment simulation |
 | **File Storage** | AWS S3 SDK (`@aws-sdk/client-s3`) and local private disk storage with magic-number validation |
 | **Document Processing** | `pdf-parse`, `mammoth` (DOCX parsing), crypto SHA-256 fingerprinting |
 | **Email Delivery** | Nodemailer with SMTP queue, Mailpit (local Docker testing) |
-| **Testing** | Node test runner (`node:test`), Supertest, Vitest, Playwright E2E |
+| **Testing** | Node test runner (`node:test`), Supertest, Vitest, React Testing Library |
 | **Deployment** | Docker multi-stage builds (Node API image, Nginx static web image), Docker Compose |
 
 ---
 
 ## 6. Installation & Local Setup
 
-### Prerequisites
-- **Node.js:** v20.0.0 or higher (v22 recommended)
-- **MongoDB:** v7.0 or higher running locally on port `27017` (or MongoDB Atlas)
-- **Git**
+Use Git, a current Node.js 22.x release with npm, and a local MongoDB 7 instance on port `27017`. Run the commands from the repository root after cloning.
 
-### Step 1: Clone Repository
+### Install dependencies
+
 ```bash
 git clone https://github.com/anastai8704/HireSmart-AI.git
 cd HireSmart-AI
+npm --prefix server ci
+npm --prefix client ci
 ```
 
-### Step 2: Install Dependencies
-```bash
-# Install server dependencies
-cd server
-npm install
+### Configure the API
 
-# Install client dependencies
-cd ../client
-npm install
-cd ..
-```
-*(On Windows, you can alternatively run `.\setup.ps1`; on Linux/macOS, run `./setup.sh`)*
-
-### Step 3: Environment Setup
-Copy the example environment configuration:
-```bash
-cp server/.env.example server/.env
-```
-Open `server/.env` and configure your local settings:
-- `MONGO_URI=mongodb://127.0.0.1:27017/hiresmart_ai`
-- `JWT_SECRET=your_super_secret_jwt_key_at_least_32_characters_long`
-- Configure optional AI and payment providers as needed (placeholders provided).
-
-### Step 4: Database Seeding (Local Development)
-To load a fresh, interconnected demo dataset with verified organizations, candidate profiles, jobs, applications, and interviews:
-```bash
-cd server
-npm run seed:fresh:confirm
-```
-
-### Step 5: Start Development Servers
-Run the backend and frontend in separate terminals:
+For a fresh clone, copy [server/.env.example](server/.env.example) to `server/.env`. Keep any existing local settings if you have already configured the project.
 
 ```bash
-# Terminal 1: Backend API (http://localhost:5000)
-cd server
-npm run dev
-
-# Terminal 2: Frontend Web Client (http://localhost:5173)
-cd client
-npm run dev
+# macOS, Linux or Git Bash
+cp -n server/.env.example server/.env
 ```
 
-Visit **`http://localhost:5173`** in your browser.
+```powershell
+# Windows PowerShell
+if (-not (Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
+```
+
+Generate a random value locally and paste it into the `JWT_SECRET` entry in `server/.env`. Keep this value private.
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Check the database address in the [configuration table](#7-environment-variables-reference) before starting. To process background jobs in the API during local development, set `PROCESS_JOBS_INLINE=true`. Otherwise run `npm --prefix server run worker` in a third terminal.
+
+### Start the application
+
+In one terminal, start the API.
+
+```bash
+npm run dev:server
+```
+
+In a second terminal, start the web client from the repository root.
+
+```bash
+npm run dev:client
+```
+
+Open [the web app](http://localhost:5173). The [API health endpoint](http://localhost:5000/health) should return `"status": "ok"`. If the API fails to start, check that MongoDB is running and that `server/.env` contains both `MONGO_URI` and `JWT_SECRET`.
 
 ---
 
 ## 7. Environment Variables Reference
 
-Reference configuration template: `server/.env.example`
+The [server template](server/.env.example) lists the available settings. Keep `server/.env` out of Git.
 
-| Variable | Description | Example / Default |
-| :--- | :--- | :--- |
-| `NODE_ENV` | Application runtime environment | `development` / `production` |
-| `PORT` | API server port | `5000` |
-| `MONGO_URI` | MongoDB connection URI | `mongodb://127.0.0.1:27017/hiresmart_ai` |
-| `CLIENT_URL` | Frontend client URL (CORS & links) | `http://localhost:5173` |
-| `JWT_SECRET` | Secret key for signing access tokens | `your_random_32_character_secret` |
-| `ACCESS_TOKEN_EXPIRES_IN`| In-memory access token validity | `15m` |
-| `REFRESH_TOKEN_EXPIRES_DAYS`| Rotating refresh cookie validity | `30` |
-| `STORAGE_PROVIDER` | Resume and document storage engine | `local` (or `s3`) |
-| `AI_PRIMARY_PROVIDER` | Primary AI integration provider | `gemini` (or `groq`, `openai`) |
-| `AI_PRIMARY_MODEL` | Primary AI model identifier | `gemini-1.5-flash` |
-| `AI_PRIMARY_API_KEY` | Primary provider API key | `your_api_key_here` |
-| `AI_FALLBACK_PROVIDER` | Fallback AI provider | `groq` |
-| `PAYMENT_MODE` | Payment processing gateway mode | `simulation` (or `razorpay_test`) |
-| `RAZORPAY_KEY_ID` | Razorpay Test Key ID | `rzp_test_your_key_id` |
-| `RAZORPAY_KEY_SECRET` | Razorpay Test Key Secret | `your_key_secret` |
+| Variable | Local setting | Purpose |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | Enable local development settings |
+| `PORT` | `5000` | Listen for API requests |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/hiresmart_ai` | Connect to a dedicated development database |
+| `JWT_SECRET` | Generate locally | Sign access tokens |
+| `CLIENT_URL`, `CORS_ORIGIN` | `http://localhost:5173` | Match the Vite client address |
+| `STORAGE_PROVIDER` | `local` | Store files on disk |
+| `PROCESS_JOBS_INLINE` | `true` for a two-terminal setup | Process queued work without a separate worker |
+| `AI_PRIMARY_PROVIDER`, `AI_FALLBACK_PROVIDER`, `EMBEDDINGS_PROVIDER` | `deterministic` | Work without external AI services |
+| `PAYMENT_MODE` | `simulation` | Simulate payments locally |
 
-*Note: Never commit actual `.env` files. Keep production secrets in a secure secret manager.*
+For an external AI provider, check `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` in the template. Use synthetic candidate data for development.
 
 ---
 
-## 8. Database & Seeding Management
+## 8. Database & Demo Data
 
-HireSmart AI includes safe, repeatable seeding tools located in `server/scripts/`:
+You can start with an empty database. To try the presentation workflow, point `MONGO_URI` at a disposable local database. The demo script writes sample accounts, applications and interview records and can update existing data. Keep this database isolated from shared or production environments.
 
 ```bash
-# Non-destructive preview of database state
-npm run seed:fresh
-
-# Full safe reset & fresh system-aligned seed (creates automatic backup first)
-npm run seed:fresh:confirm
-
-# Relational cross-reference verification (checks for orphaned records)
-npm run seed:verify
-
-# Standalone full database backup (EJSON format saved to server/backups/)
-npm run db:backup
+npm run seed:demo
 ```
 
-> **Warning:** Reset commands delete application demo records. They strictly refuse to run in `production` (`NODE_ENV=production`) and require explicit CLI confirmation.
+If you need to create the database indexes separately, run `npm --prefix server run indexes:create` against the intended local database.
 
 ---
 
@@ -266,9 +239,9 @@ npm run db:backup
 
 - **Authentication Safeguards:** Passwords hashed with bcrypt (cost factor 12), timing-safe comparisons for unknown emails, and brute-force IP/account rate limits.
 - **Session Architecture:** 15-minute access tokens stored strictly in memory; rotating refresh tokens in `HttpOnly`, `SameSite: Lax` cookies with reuse detection that revokes entire compromised session families.
-- **CSRF Defense:** Double-submit cookie pattern (`hiresmart_csrf`) enforced on token rotation and state-changing requests.
+- **CSRF Defense:** Session refresh checks the `hiresmart_csrf` cookie against the request header and stored token hash.
 - **Tenant Isolation:** Multi-tenant scoping enforced at route, controller, and query levels using `req.auth.organizationId`.
-- **RBAC & Admin Guarding:** Platform admin endpoints return 404 to unauthorized users, completely hiding administrative surfaces.
+- **RBAC & Admin Guarding:** Admin routes check the user’s role before granting access.
 - **Document & File Safety:** Magic-number MIME verification, random UUID storage filenames, and private streaming routes preventing direct public bucket exposure.
 - **Audit Logging & Security Events:** Append-only logging of administrative actions, organization status changes, and sensitive candidate access.
 - **Formula Injection Mitigation:** CSV exports sanitize leading formula triggers (`=`, `+`, `-`, `@`) to protect spreadsheets.
@@ -277,27 +250,27 @@ npm run db:backup
 
 ## 10. Testing & Verification
 
+Install **both** sets of dependencies first. Some backend tests import frontend utilities. Run these commands from the repository root.
+
+### Backend
+
+Use a local MongoDB instance for testing. The suite can clear the `hiresmart_test` database. Reserve that name for disposable test data.
+
 ```bash
-# 1. Server syntax validation
-cd server
-npm run check
-
-# 2. Server unit test suite (no database required)
-node --test test/*.unit.test.js
-
-# 3. Server integration tests (requires MongoDB)
-npm test
-
-# 4. Frontend component and unit tests
-cd ../client
-npx vitest run
-
-# 5. Frontend & Backend linting
-npm run lint
-
-# 6. Production client build
-npm run build
+npm --prefix server run check
+npm --prefix server run lint
+npm --prefix server test
 ```
+
+### Frontend
+
+```bash
+npm --prefix client run lint
+npm --prefix client test
+npm --prefix client run build
+```
+
+See the [CI workflow](.github/workflows/ci.yml) for the full checks, including dependency audits.
 
 ---
 
@@ -320,7 +293,6 @@ HireSmart-AI/
 │   ├── config/                 # Environment validation and plan catalogs
 │   ├── constants/              # System enums and fixed definitions
 │   ├── controllers/            # Role-based HTTP request handlers
-│   ├── domain/                 # Pure business rules and state machines
 │   ├── middleware/             # Auth, organization check, uploads, and errors
 │   ├── models/                 # Mongoose schemas and data models
 │   ├── routes/                 # /api/v1 route table
@@ -334,6 +306,9 @@ HireSmart-AI/
 ├── .github/workflows/          # CI pipeline definitions
 ├── docker-compose.yml          # Container orchestration (API, Mongo, Web, Mailpit)
 ├── setup.ps1 / setup.sh        # Setup helper scripts
+├── CONTRIBUTING.md             # Bug reports and pull requests
+├── SECURITY.md                 # Private vulnerability reporting
+├── LICENSE                     # ISC license
 └── README.md                   # Main project documentation
 ```
 
@@ -341,28 +316,15 @@ HireSmart-AI/
 
 ## 12. Documentation Index
 
-Detailed technical specifications are available in the [docs/](docs/) directory:
-
-- [System Architecture & Learning Guide](docs/LEARN.md)
-- [Backend REST API Specification](docs/backend-api.md)
-- [Database & Domain Models](docs/DOMAIN_MODEL.md)
-- [Security & RBAC Controls](docs/SECURITY.md)
-- [Environment Configuration Guide](docs/ENVIRONMENT.md)
-- [Testing & Quality Assurance Guide](docs/TESTING.md)
-- [Demo Accounts & Database Seeding](docs/DEMO_ACCOUNTS.md)
-- [Candidate Pipeline Lifecycle](docs/CANDIDATE_PIPELINE.md)
-- [Company Verification Governance](docs/COMPANY_VERIFICATION.md)
-- [Job Moderation Policies](docs/JOB_MODERATION.md)
-- [Payment & Razorpay Test Setup](docs/PAYMENTS.md)
-- [Reports & Data Export Engine](docs/REPORTS.md)
-- [Resume Parsing & ATS Scoring](docs/RESUME.md)
-- [Analytics & KPI Definitions](docs/ANALYTICS.md)
-- [Google Calendar & Meet Integration](docs/GOOGLE_CALENDAR_SETUP.md)
-- [Viva & Academic Interview Preparation](docs/VIVA.md)
-- [Demo Presentation Walkthrough](docs/PRESENTATION_GUIDE.md)
-
----
+| To get started with | Read |
+| --- | --- |
+| Making a contribution | [Contributor guide](CONTRIBUTING.md) |
+| Understanding the system | [Architecture](docs/ARCHITECTURE.md) and [project walkthrough](docs/LEARN.md) |
+| Working with API endpoints | [Backend API](docs/backend-api.md) |
+| Reporting a vulnerability | [Security policy](SECURITY.md) |
+| Reviewing deployment settings | [Security operations](docs/SECURITY-OPERATIONS.md) |
+| Preparing an academic demo | [Presentation guide](docs/PRESENTATION_GUIDE.md) and [viva questions](docs/VIVA.md) |
 
 ## 13. License
 
-This project is licensed under the **ISC License**. Developed for academic evaluation and research purposes.
+HireSmart AI is available under the [ISC License](LICENSE).
